@@ -9,15 +9,25 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import shutil
 import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Lock
+from threading import RLock
 
-from flask import Flask, abort, flash, redirect, render_template, request, send_file, session, url_for
+from flask import (
+    Flask,
+    abort,
+    flash,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
 from werkzeug.utils import secure_filename
-
 
 # In a packaged app, templates are unpacked to _MEIPASS while user files must
 # remain in the user's writable Windows app-data folder.
@@ -30,7 +40,7 @@ APP_DIR = (
 DATA_DIR = APP_DIR / "data"
 UPLOAD_DIR = DATA_DIR / "uploads"
 DATABASE_PATH = DATA_DIR / "shares.json"
-MAX_FILE_SIZE = int(os.environ.get("MYTRANSFER_MAX_FILE_SIZE", 5 * 1024**3))
+MAX_FILE_SIZE = int(os.environ.get("MYTRANSFER_MAX_FILE_SIZE", str(5 * 1024**3)))
 ADMIN_PASSWORD = os.environ.get("MYTRANSFER_ADMIN_PASSWORD", "")
 
 app = Flask(
@@ -40,7 +50,7 @@ app = Flask(
 )
 app.config["SECRET_KEY"] = os.environ.get("MYTRANSFER_SECRET_KEY", secrets.token_hex(32))
 app.config["MAX_CONTENT_LENGTH"] = MAX_FILE_SIZE
-db_lock = Lock()
+db_lock = RLock()
 
 
 def utc_now() -> datetime:
@@ -94,10 +104,8 @@ def create_share_from_path(source_path: Path, expiry_option: str, original_name:
     initialise_storage()
     stored_name = f"{uuid.uuid4().hex}_{original_name}"
     stored_path = UPLOAD_DIR / stored_name
-    # Stream-copying avoids reading a potentially large file into memory.
-    with source_path.open("rb") as source, stored_path.open("wb") as destination:
-        while chunk := source.read(1024 * 1024):
-            destination.write(chunk)
+    # shutil uses the platform's efficient file-copy primitives when available.
+    shutil.copyfile(source_path, stored_path)
 
     share = {
         "id": uuid.uuid4().hex,
@@ -109,15 +117,53 @@ def create_share_from_path(source_path: Path, expiry_option: str, original_name:
         "expires_at": (utc_now() + expiry_options[expiry_option]).isoformat(),
         "downloads": 0,
     }
-    shares = load_shares()
-    shares.append(share)
-    save_shares(shares)
+    with db_lock:
+        shares = load_shares()
+        shares.append(share)
+        save_shares(shares)
     return share
 
 
 def is_expired(share: dict) -> bool:
     expiry = share.get("expires_at")
     return bool(expiry and parse_iso(expiry) <= utc_now())
+
+
+def delete_share(share_id: str) -> bool:
+    """Delete a share and its stored file, preserving metadata if deletion fails."""
+    with db_lock:
+        shares = load_shares()
+        share = next((item for item in shares if item["id"] == share_id), None)
+        if not share:
+            return False
+        path = UPLOAD_DIR / share["stored_name"]
+        path.unlink(missing_ok=True)
+        save_shares([item for item in shares if item["id"] != share_id])
+        return True
+
+
+def cleanup_expired_shares() -> list[OSError]:
+    """Delete expired shares, retaining failed entries so cleanup can retry."""
+    failures: list[OSError] = []
+    with db_lock:
+        shares = load_shares()
+        remaining: list[dict] = []
+        changed = False
+        for share in shares:
+            if not is_expired(share):
+                remaining.append(share)
+                continue
+            path = UPLOAD_DIR / share["stored_name"]
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as error:
+                failures.append(error)
+                remaining.append(share)
+            else:
+                changed = True
+        if changed:
+            save_shares(remaining)
+    return failures
 
 
 def public_base_url() -> str:
@@ -161,6 +207,7 @@ def index():
     access_denied = require_dashboard_access()
     if access_denied:
         return access_denied
+    cleanup_expired_shares()
     shares = load_shares()
     shares.sort(key=lambda item: item["created_at"], reverse=True)
     for share in shares:
@@ -191,7 +238,7 @@ def create_share():
     temporary_path = UPLOAD_DIR / f".incoming_{uuid.uuid4().hex}"
     uploaded.save(temporary_path)
     try:
-        share = create_share_from_path(temporary_path, option, original_name)
+        create_share_from_path(temporary_path, option, original_name)
     finally:
         temporary_path.unlink(missing_ok=True)
     flash("Your share link is ready.", "success")
@@ -200,16 +247,17 @@ def create_share():
 
 @app.get("/download/<token>")
 def download(token: str):
-    shares = load_shares()
-    share = next((item for item in shares if secrets.compare_digest(item["token"], token)), None)
-    if not share or is_expired(share):
-        abort(404)
+    with db_lock:
+        shares = load_shares()
+        share = next((item for item in shares if secrets.compare_digest(item["token"], token)), None)
+        if not share or is_expired(share):
+            abort(404)
 
-    path = UPLOAD_DIR / share["stored_name"]
-    if not path.is_file():
-        abort(404)
-    share["downloads"] += 1
-    save_shares(shares)
+        path = UPLOAD_DIR / share["stored_name"]
+        if not path.is_file():
+            abort(404)
+        share["downloads"] += 1
+        save_shares(shares)
     return send_file(path, as_attachment=True, download_name=share["original_name"], max_age=0)
 
 
@@ -218,14 +266,13 @@ def revoke_share(share_id: str):
     access_denied = require_dashboard_access()
     if access_denied:
         return access_denied
-    shares = load_shares()
-    share = next((item for item in shares if item["id"] == share_id), None)
-    if not share:
+    try:
+        deleted = delete_share(share_id)
+    except OSError as error:
+        flash(f"The share could not be revoked: {error}", "error")
+        return redirect(url_for("index"))
+    if not deleted:
         abort(404)
-    path = UPLOAD_DIR / share["stored_name"]
-    if path.exists():
-        path.unlink()
-    save_shares([item for item in shares if item["id"] != share_id])
     flash("The link has been revoked and its stored file deleted.", "success")
     return redirect(url_for("index"))
 

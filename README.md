@@ -23,6 +23,19 @@ MyTransfer is a small file-sharing app that runs on your computer. It automatica
 
 Alternatively, after downloading the release build, run `dist\MyTransfer.exe` directly. No Python installation is needed for that executable.
 
+## Android app
+
+The native Android app in [`android/`](android/) hosts selected files directly on the phone. It creates expiring token links for other devices on the same Wi-Fi network and keeps sharing active through a user-visible foreground service.
+
+Build it with Android Studio or from PowerShell:
+
+```powershell
+cd android
+.\gradlew.bat lintDebug test assembleDebug
+```
+
+See [`android/README.md`](android/README.md) for the connectivity and security model. Public internet links require a supported relay and are not advertised by the current Android build.
+
 ## Sharing outside your home network
 
 The desktop app includes Cloudflare's `cloudflared` component. On startup it creates a free, random `trycloudflare.com` address automatically; no account or router configuration is required. Wait until the **Public address** field is populated, then create and send a link. Keep MyTransfer open and your computer online while the file is being downloaded. The temporary address changes whenever MyTransfer restarts.

@@ -1,6 +1,7 @@
 package com.mytransfer.android
 
 import android.Manifest
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -54,9 +55,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
 private fun MyTransferApp(repository: ShareRepository) {
     val context = LocalContext.current
     val shares by repository.shares.collectAsState()
+    val serverRunning by repository.serverRunning.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var expiryDays by remember { mutableIntStateOf(7) }
@@ -119,10 +121,17 @@ private fun MyTransferApp(repository: ShareRepository) {
                     Text("Share directly from this phone", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        if (host == null) "Connect to Wi-Fi to create reachable links."
+                        if (!serverRunning) "Sharing is stopped."
+                        else if (host == null) "Connect to Wi-Fi to create reachable links."
                         else "Available to devices on the same Wi-Fi network at $host.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (!serverRunning) {
+                        Spacer(Modifier.height(10.dp))
+                        Button(onClick = {
+                            ContextCompat.startForegroundService(context, Intent(context, ShareService::class.java))
+                        }) { Text("Start sharing") }
+                    }
                 }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -132,7 +141,7 @@ private fun MyTransferApp(repository: ShareRepository) {
                     }
                     Button(
                         onClick = { picker.launch(arrayOf("*/*")) },
-                        enabled = host != null,
+                        enabled = serverRunning && host != null,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Choose a file") }
                 }
@@ -147,7 +156,7 @@ private fun MyTransferApp(repository: ShareRepository) {
                     items(shares, key = Share::id) { share ->
                         ShareCard(
                             share = share,
-                            link = host?.let { "http://$it:${ShareHttpServer.PORT}/download/${share.token}" },
+                            link = if (serverRunning) host?.let { "http://$it:${ShareHttpServer.PORT}/download/${share.token}" } else null,
                             onRevoke = { repository.revoke(share.id) },
                         )
                     }
@@ -168,7 +177,8 @@ private fun MyTransferApp(repository: ShareRepository) {
 @Composable
 private fun ShareCard(share: Share, link: String?, onRevoke: () -> Unit) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(share.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
@@ -179,7 +189,11 @@ private fun ShareCard(share: Share, link: String?, onRevoke: () -> Unit) {
             )
             if (link != null) Text(link, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                IconButton(onClick = { if (link != null) clipboard.setText(AnnotatedString(link)) }, enabled = link != null) {
+                IconButton(onClick = {
+                    if (link != null) scope.launch {
+                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("MyTransfer link", link)))
+                    }
+                }, enabled = link != null) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy link")
                 }
                 IconButton(onClick = {

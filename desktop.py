@@ -17,7 +17,6 @@ from werkzeug.serving import make_server
 
 import app as transfer
 
-
 TUNNEL_URL_PATTERN = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com", re.IGNORECASE)
 TUNNEL_BINARY = transfer.RESOURCE_DIR / "vendor" / "cloudflared.exe"
 
@@ -26,6 +25,7 @@ class TransferServer(threading.Thread):
     def __init__(self, port: int) -> None:
         super().__init__(daemon=True)
         self.server = make_server("0.0.0.0", port, transfer.app)
+        self.port = self.server.server_port
 
     def run(self) -> None:
         self.server.serve_forever()
@@ -182,7 +182,8 @@ class MyTransferGUI:
         try:
             url = self.tunnel.wait_for_url()
         except RuntimeError as error:
-            self.root.after(0, lambda: self.tunnel_failed(str(error)))
+            details = str(error)
+            self.root.after(0, lambda: self.tunnel_failed(details))
             return
         self.root.after(0, lambda: self.tunnel_ready(url))
 
@@ -254,10 +255,8 @@ class MyTransferGUI:
             return
         if not messagebox.askyesno("Revoke share", f"Revoke the link and delete the stored copy of '{share['original_name']}'?"):
             return
-        path = transfer.UPLOAD_DIR / share["stored_name"]
         try:
-            path.unlink(missing_ok=True)
-            transfer.save_shares([item for item in transfer.load_shares() if item["id"] != share["id"]])
+            transfer.delete_share(share["id"])
         except OSError as error:
             messagebox.showerror("Could not revoke share", str(error))
             return
@@ -265,6 +264,7 @@ class MyTransferGUI:
         self.refresh()
 
     def refresh(self) -> None:
+        transfer.cleanup_expired_shares()
         for item in self.tree.get_children():
             self.tree.delete(item)
         shares = sorted(transfer.load_shares(), key=lambda item: item["created_at"], reverse=True)
@@ -283,10 +283,9 @@ def main() -> None:
     # optional browser dashboard while leaving token-based downloads public.
     transfer.ADMIN_PASSWORD = secrets.token_urlsafe(32)
     transfer.initialise_storage()
-    port = 8080
     try:
-        server = TransferServer(port)
-        tunnel = QuickTunnel(port)
+        server = TransferServer(0)  # Dynamically assign a port
+        tunnel = QuickTunnel(server.port)
         tunnel.start()
     except (OSError, FileNotFoundError) as error:
         error_root = tk.Tk()

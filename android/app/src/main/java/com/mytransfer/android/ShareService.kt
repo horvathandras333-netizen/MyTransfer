@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 
@@ -32,11 +34,18 @@ class ShareService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val stopSharing = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, ShareService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle("MyTransfer is ready")
             .setContentText("Files can be downloaded while this service is running")
             .setContentIntent(openApp)
+            .addAction(0, "Stop sharing", stopSharing)
             .setOngoing(true)
             .build()
         ServiceCompat.startForeground(
@@ -48,7 +57,17 @@ class ShareService : Service() {
 
         val repository = ShareRepository.get(this)
         repository.removeExpired()
-        server = ShareHttpServer(contentResolver, repository).also { it.start() }
+        val wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:transfer")
+            .apply { setReferenceCounted(true) }
+        try {
+            server = ShareHttpServer(contentResolver, repository, wakeLock).also { it.start() }
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not start file server", error)
+            stopSelf()
+            return
+        }
+        repository.setServerRunning(true)
         handler.postDelayed(cleanup, 60_000)
     }
 
@@ -56,22 +75,29 @@ class ShareService : Service() {
         handler.removeCallbacks(cleanup)
         server?.stop()
         server = null
+        ShareRepository.get(this).setServerRunning(false)
         super.onDestroy()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "File sharing", NotificationManager.IMPORTANCE_LOW),
-            )
-        }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "File sharing", NotificationManager.IMPORTANCE_LOW),
+        )
     }
 
     companion object {
         private const val CHANNEL = "sharing"
         private const val NOTIFICATION_ID = 1
+        private const val ACTION_STOP = "com.mytransfer.android.STOP_SHARING"
+        private const val TAG = "MyTransferService"
     }
 }

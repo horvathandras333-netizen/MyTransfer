@@ -1,9 +1,12 @@
 package com.mytransfer.android
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Base64
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -14,7 +17,13 @@ import java.util.UUID
 class ShareRepository private constructor(private val context: Context) {
     private val preferences = context.getSharedPreferences("shares", Context.MODE_PRIVATE)
     private val mutableShares = MutableStateFlow(readShares())
+    private val mutableServerRunning = MutableStateFlow(false)
     val shares: StateFlow<List<Share>> = mutableShares
+    val serverRunning: StateFlow<Boolean> = mutableServerRunning
+
+    fun setServerRunning(running: Boolean) {
+        mutableServerRunning.value = running
+    }
 
     @Synchronized
     fun create(uri: Uri, name: String, size: Long, days: Int): Share {
@@ -51,7 +60,7 @@ class ShareRepository private constructor(private val context: Context) {
         if (removed != null && remaining.none { it.uri == removed.uri }) {
             runCatching {
                 context.contentResolver.releasePersistableUriPermission(
-                    Uri.parse(removed.uri),
+                    removed.uri.toUri(),
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             }
@@ -79,7 +88,7 @@ class ShareRepository private constructor(private val context: Context) {
                 put("downloads", share.downloads)
             })
         }
-        preferences.edit().putString("items", json.toString()).apply()
+        preferences.edit { putString("items", json.toString()) }
     }
 
     private fun readShares(): List<Share> = runCatching {
@@ -102,6 +111,8 @@ class ShareRepository private constructor(private val context: Context) {
     }.getOrDefault(emptyList())
 
     companion object {
+        // This singleton stores applicationContext only; it cannot retain an Activity.
+        @SuppressLint("StaticFieldLeak")
         @Volatile private var instance: ShareRepository? = null
 
         fun get(context: Context): ShareRepository = instance ?: synchronized(this) {
