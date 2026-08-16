@@ -202,6 +202,12 @@ def logout():
     return redirect(url_for("login"))
 
 
+@app.get("/favicon.ico")
+def favicon():
+    # Browsers ask for /favicon.ico before parsing the page's <link> tags.
+    return send_file(RESOURCE_DIR / "static" / "icon.ico", mimetype="image/x-icon")
+
+
 @app.get("/")
 def index():
     access_denied = require_dashboard_access()

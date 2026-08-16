@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="_ds/modernist-13274f94-c449-44ec-9a26-21414091bf5b/styles.css">
+  <script src="_ds/modernist-13274f94-c449-44ec-9a26-21414091bf5b/_ds_bundle.js"></script>
+  <style>
+    body { margin: 0; background: var(--color-bg); }
+  </style>
+</helmet>
+
+<div style="min-height:100vh;padding:64px;display:flex;flex-direction:column;gap:48px;font-family:var(--font-body);color:var(--color-text);">
+
+  <div>
+    <div style="font-family:var(--font-heading);font-size:14px;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-neutral-700);">MyTransfer</div>
+    <div style="font-family:var(--font-heading);font-size:32px;font-weight:700;">App icon</div>
+  </div>
+
+  <div class="hr"></div>
+
+  <div style="display:flex;gap:64px;align-items:flex-start;flex-wrap:wrap;">
+
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <div style="width:320px;height:320px;background:var(--color-accent-700);position:relative;">
+        <svg viewBox="0 0 100 100" width="100%" height="100%" style="display:block;">
+          <polygon points="32,58 32,26 39,26 39,58" fill="var(--color-bg)"></polygon>
+          <polygon points="22,32 35.5,16 49,32" fill="var(--color-bg)"></polygon>
+          <polygon points="61,42 61,74 68,74 68,42" fill="var(--color-bg)"></polygon>
+          <polygon points="51,68 64.5,84 78,68" fill="var(--color-bg)"></polygon>
+        </svg>
+      </div>
+      <div style="font-size:13px;color:var(--color-neutral-700);">Primary mark — accent-700 field, 1:1</div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <div style="width:320px;height:320px;background:var(--color-bg);border:2px solid var(--color-accent-700);position:relative;">
+        <svg viewBox="0 0 100 100" width="100%" height="100%" style="display:block;">
+          <polygon points="32,58 32,26 39,26 39,58" fill="var(--color-accent-700)"></polygon>
+          <polygon points="22,32 35.5,16 49,32" fill="var(--color-accent-700)"></polygon>
+          <polygon points="61,42 61,74 68,74 68,42" fill="var(--color-accent-700)"></polygon>
+          <polygon points="51,68 64.5,84 78,68" fill="var(--color-accent-700)"></polygon>
+        </svg>
+      </div>
+      <div style="font-size:13px;color:var(--color-neutral-700);">Reversed — ink on ground, ruled edge</div>
+    </div>
+
+  </div>
+
+  <div class="hr"></div>
+
+  <div>
+    <div style="font-family:var(--font-heading);font-size:14px;letter-spacing:0.08em;text-transform:uppercase;color:var(--color-neutral-700);margin-bottom:24px;">Scale check</div>
+    <div style="display:flex;gap:32px;align-items:flex-end;flex-wrap:wrap;">
+      <sc-for list="{{ sizes }}" as="s" hint-placeholder-count="5">
+        <div style="display:flex;flex-direction:column;align-items:flex-start;gap:8px;">
+          <div style="background:var(--color-accent-700);width:{{ s.px }}px;height:{{ s.px }}px;">
+            <svg viewBox="0 0 100 100" width="100%" height="100%" style="display:block;">
+              <polygon points="32,58 32,26 39,26 39,58" fill="var(--color-bg)"></polygon>
+              <polygon points="22,32 35.5,16 49,32" fill="var(--color-bg)"></polygon>
+              <polygon points="61,42 61,74 68,74 68,42" fill="var(--color-bg)"></polygon>
+              <polygon points="51,68 64.5,84 78,68" fill="var(--color-bg)"></polygon>
+            </svg>
+          </div>
+          <div style="font-size:12px;color:var(--color-neutral-700);">{{ s.label }}</div>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      sizes: [
+        { px: 180, label: "180 — iOS @3x" },
+        { px: 120, label: "120 — iOS @2x" },
+        { px: 96, label: "96 — Android xxhdpi" },
+        { px: 72, label: "72 — Android hdpi" },
+        { px: 48, label: "48 — favicon" }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

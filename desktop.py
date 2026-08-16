@@ -19,6 +19,15 @@ import app as transfer
 
 TUNNEL_URL_PATTERN = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com", re.IGNORECASE)
 TUNNEL_BINARY = transfer.RESOURCE_DIR / "vendor" / "cloudflared.exe"
+APP_ICON = transfer.RESOURCE_DIR / "static" / "icon.ico"
+
+
+def apply_window_icon(window: tk.Misc) -> None:
+    """Title-bar and taskbar icon; harmless to skip if the file is missing."""
+    try:
+        window.iconbitmap(default=str(APP_ICON))
+    except tk.TclError:
+        pass
 
 
 class TransferServer(threading.Thread):
@@ -108,6 +117,7 @@ class MyTransferGUI:
         self.status = tk.StringVar(value="Creating your public sharing address…")
 
         root.title("MyTransfer")
+        apply_window_icon(root)
         root.minsize(760, 500)
         root.configure(bg="#f3f2f2")
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -289,6 +299,7 @@ def main() -> None:
         tunnel.start()
     except (OSError, FileNotFoundError) as error:
         error_root = tk.Tk()
+        apply_window_icon(error_root)
         error_root.withdraw()
         messagebox.showerror("MyTransfer could not start", str(error))
         return

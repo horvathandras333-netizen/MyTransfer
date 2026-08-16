@@ -50,3 +50,11 @@ Cloudflare describes these Quick Tunnels as intended for testing and development
 - `MYTRANSFER_SECRET_KEY`: optional persistent secret key
 
 When using the executable, shared files and metadata are stored under `%LOCALAPPDATA%\MyTransfer`. The source version stores them under `data/`, which is ignored by Git.
+
+## Icon
+
+The app mark — two opposed transfer arrows on the accent field — is specified in [`design/MyTransfer Icon.dc.html`](design/MyTransfer%20Icon.dc.html) and drawn on a 100-unit grid. It ships as:
+
+- [`static/icon.svg`](static/icon.svg) — the master artwork, also used as the browser favicon and the dashboard's nav mark.
+- [`static/icon.ico`](static/icon.ico) and [`static/apple-touch-icon.png`](static/apple-touch-icon.png) — raster sizes for legacy favicons, the Tk window, and the PyInstaller executable. Regenerate them from the master geometry rather than editing them by hand.
+- [`android/app/src/main/res/drawable/ic_launcher_foreground.xml`](android/app/src/main/res/drawable/ic_launcher_foreground.xml) — the adaptive launcher foreground, scaled to sit inside the 66dp safe zone, paired with `@color/ic_launcher_background` in `mipmap-anydpi-v26/`. The same silhouette at 24dp is the foreground-service notification icon.

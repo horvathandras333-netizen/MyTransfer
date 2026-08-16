@@ -41,7 +41,7 @@ class ShareService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("MyTransfer is ready")
             .setContentText("Files can be downloaded while this service is running")
             .setContentIntent(openApp)
