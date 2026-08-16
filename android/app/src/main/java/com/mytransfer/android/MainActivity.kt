@@ -82,6 +82,7 @@ private fun MyTransferApp(repository: ShareRepository) {
     val context = LocalContext.current
     val shares by repository.shares.collectAsState()
     val serverRunning by repository.serverRunning.collectAsState()
+    val publicUrl by repository.publicUrl.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var expiryDays by remember { mutableIntStateOf(7) }
@@ -122,6 +123,7 @@ private fun MyTransferApp(repository: ShareRepository) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         if (!serverRunning) "Sharing is stopped."
+                        else if (publicUrl != null) "Available publicly at $publicUrl"
                         else if (host == null) "Connect to Wi-Fi to create reachable links."
                         else "Available to devices on the same Wi-Fi network at $host.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -156,14 +158,17 @@ private fun MyTransferApp(repository: ShareRepository) {
                     items(shares, key = Share::id) { share ->
                         ShareCard(
                             share = share,
-                            link = if (serverRunning) host?.let { "http://$it:${ShareHttpServer.PORT}/download/${share.token}" } else null,
+                            link = if (serverRunning) {
+                                publicUrl?.let { "$it/download/${share.token}" }
+                                    ?: host?.let { "http://$it:${ShareHttpServer.PORT}/download/${share.token}" }
+                            } else null,
                             onRevoke = { repository.revoke(share.id) },
                         )
                     }
                 }
                 item {
                     Text(
-                        "Public internet links need a supported relay. This build serves files directly over your local network.",
+                        "Files are served directly from this device through a secure tunnel.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 16.dp),

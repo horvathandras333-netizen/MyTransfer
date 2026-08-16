@@ -18,11 +18,17 @@ class ShareRepository private constructor(private val context: Context) {
     private val preferences = context.getSharedPreferences("shares", Context.MODE_PRIVATE)
     private val mutableShares = MutableStateFlow(readShares())
     private val mutableServerRunning = MutableStateFlow(false)
+    private val mutablePublicUrl = MutableStateFlow<String?>(null)
     val shares: StateFlow<List<Share>> = mutableShares
     val serverRunning: StateFlow<Boolean> = mutableServerRunning
+    val publicUrl: StateFlow<String?> = mutablePublicUrl
 
     fun setServerRunning(running: Boolean) {
         mutableServerRunning.value = running
+    }
+
+    fun setPublicUrl(url: String?) {
+        mutablePublicUrl.value = url
     }
 
     @Synchronized

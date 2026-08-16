@@ -14,9 +14,15 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 class ShareService : Service() {
     private var server: ShareHttpServer? = null
+    private var publicTunnel: PublicTunnel? = null
+    private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private val handler = Handler(Looper.getMainLooper())
     private val cleanup = object : Runnable {
         override fun run() {
@@ -69,13 +75,26 @@ class ShareService : Service() {
         }
         repository.setServerRunning(true)
         handler.postDelayed(cleanup, 60_000)
+
+        publicTunnel = PublicTunnel(ShareHttpServer.PORT).apply {
+            serviceScope.launch {
+                publicUrl.collect { url ->
+                    repository.setPublicUrl(url)
+                }
+            }
+            serviceScope.launch { start() }
+        }
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(cleanup)
+        publicTunnel?.stop()
+        publicTunnel = null
         server?.stop()
         server = null
-        ShareRepository.get(this).setServerRunning(false)
+        val repository = ShareRepository.get(this)
+        repository.setServerRunning(false)
+        repository.setPublicUrl(null)
         super.onDestroy()
     }
 
