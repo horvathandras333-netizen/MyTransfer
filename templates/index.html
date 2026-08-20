@@ -4,12 +4,16 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>MyTransfer</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icon.svg') }}">
+    <link rel="alternate icon" href="{{ url_for('static', filename='icon.ico') }}" sizes="any">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+    <meta name="theme-color" content="#ae1800">
     <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
   </head>
   <body>
     <div class="app-shell">
       <nav class="nav">
-        <a class="nav-brand" href="{{ url_for('index') }}">MyTransfer</a>
+        <a class="nav-brand" href="{{ url_for('index') }}"><img class="brand-mark" src="{{ url_for('static', filename='icon.svg') }}" alt="" width="22" height="22">MyTransfer</a>
         <label class="search-box" aria-label="Search shares">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
           <input id="search" type="search" placeholder="Search shared files">

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Transfer arrows, scaled into the adaptive icon's 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F3F2F2"
+        android:pathData="M38.16,61.04L38.16,32.88L44.32,32.88L44.32,61.04z" />
+    <path
+        android:fillColor="#F3F2F2"
+        android:pathData="M29.36,38.16L41.24,24.08L53.12,38.16z" />
+    <path
+        android:fillColor="#F3F2F2"
+        android:pathData="M63.68,46.96L63.68,75.12L69.84,75.12L69.84,46.96z" />
+    <path
+        android:fillColor="#F3F2F2"
+        android:pathData="M54.88,69.84L66.76,83.92L78.64,69.84z" />
+</vector>

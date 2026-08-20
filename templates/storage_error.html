@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Storage unavailable · MyTransfer</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icon.svg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  </head>
+  <body>
+    <main class="shell narrow">
+      <header><a class="brand" href="{{ url_for('index') }}">MyTransfer</a><p>Your files have not been changed.</p></header>
+      <section class="card login-card">
+        <h1>Share library unavailable</h1>
+        <p>MyTransfer could not read its share metadata safely, so changes have been paused to protect your existing links.</p>
+        <p>Close any program that may be using <code>shares.json</code>, then restart MyTransfer. If this remains, restore the file from a backup before creating or revoking shares.</p>
+      </section>
+    </main>
+  </body>
+</html>
