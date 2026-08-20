@@ -12,6 +12,7 @@ import secrets
 import shutil
 import sys
 import uuid
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import RLock
@@ -53,6 +54,10 @@ app.config["MAX_CONTENT_LENGTH"] = MAX_FILE_SIZE
 db_lock = RLock()
 
 
+class ShareDatabaseError(RuntimeError):
+    """Share metadata could not be read safely, so it must not be replaced."""
+
+
 def utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -75,17 +80,26 @@ def load_shares() -> list[dict]:
     initialise_storage()
     with db_lock:
         try:
-            return json.loads(DATABASE_PATH.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            # Do not overwrite a damaged file: an administrator can recover it.
-            return []
+            shares = json.loads(DATABASE_PATH.read_text(encoding="utf-8"))
+            if not isinstance(shares, list) or not all(isinstance(share, dict) for share in shares):
+                raise ValueError("Share metadata must be a list of objects")
+            return shares
+        except (json.JSONDecodeError, OSError, ValueError) as error:
+            # Mutations must stop here: treating a damaged database as empty would
+            # overwrite valid metadata and orphan every existing uploaded file.
+            raise ShareDatabaseError("Share metadata could not be read safely.") from error
 
 
 def save_shares(shares: list[dict]) -> None:
     with db_lock:
         temporary = DATABASE_PATH.with_suffix(".tmp")
-        temporary.write_text(json.dumps(shares, indent=2) + "\n", encoding="utf-8")
-        temporary.replace(DATABASE_PATH)
+        try:
+            temporary.write_text(json.dumps(shares, indent=2) + "\n", encoding="utf-8")
+            temporary.replace(DATABASE_PATH)
+        except OSError:
+            with suppress(OSError):
+                temporary.unlink(missing_ok=True)
+            raise
 
 
 def create_share_from_path(source_path: Path, expiry_option: str, original_name: str | None = None) -> dict:
@@ -104,23 +118,28 @@ def create_share_from_path(source_path: Path, expiry_option: str, original_name:
     initialise_storage()
     stored_name = f"{uuid.uuid4().hex}_{original_name}"
     stored_path = UPLOAD_DIR / stored_name
-    # shutil uses the platform's efficient file-copy primitives when available.
-    shutil.copyfile(source_path, stored_path)
-
-    share = {
-        "id": uuid.uuid4().hex,
-        "token": secrets.token_urlsafe(24),
-        "original_name": original_name,
-        "stored_name": stored_name,
-        "size": stored_path.stat().st_size,
-        "created_at": iso_now(),
-        "expires_at": (utc_now() + expiry_options[expiry_option]).isoformat(),
-        "downloads": 0,
-    }
-    with db_lock:
-        shares = load_shares()
-        shares.append(share)
-        save_shares(shares)
+    try:
+        # Copying can take minutes for a large file, so keep the metadata lock
+        # limited to the short read-modify-write transaction below.
+        shutil.copyfile(source_path, stored_path)
+        share = {
+            "id": uuid.uuid4().hex,
+            "token": secrets.token_urlsafe(24),
+            "original_name": original_name,
+            "stored_name": stored_name,
+            "size": stored_path.stat().st_size,
+            "created_at": iso_now(),
+            "expires_at": (utc_now() + expiry_options[expiry_option]).isoformat(),
+            "downloads": 0,
+        }
+        with db_lock:
+            shares = load_shares()
+            shares.append(share)
+            save_shares(shares)
+    except (OSError, ShareDatabaseError):
+        with suppress(OSError):
+            stored_path.unlink(missing_ok=True)
+        raise
     return share
 
 
@@ -213,8 +232,11 @@ def index():
     access_denied = require_dashboard_access()
     if access_denied:
         return access_denied
-    cleanup_expired_shares()
-    shares = load_shares()
+    try:
+        cleanup_expired_shares()
+        shares = load_shares()
+    except ShareDatabaseError:
+        return render_template("storage_error.html"), 503
     shares.sort(key=lambda item: item["created_at"], reverse=True)
     for share in shares:
         share["is_expired"] = is_expired(share)
@@ -242,29 +264,47 @@ def create_share():
         abort(400)
     initialise_storage()
     temporary_path = UPLOAD_DIR / f".incoming_{uuid.uuid4().hex}"
-    uploaded.save(temporary_path)
     try:
+        uploaded.save(temporary_path)
         create_share_from_path(temporary_path, option, original_name)
+    except (OSError, ValueError, ShareDatabaseError):
+        flash("Could not save that share. Existing shares were not changed.", "error")
+    else:
+        flash("Your share link is ready.", "success")
     finally:
         temporary_path.unlink(missing_ok=True)
-    flash("Your share link is ready.", "success")
     return redirect(url_for("index"))
 
 
 @app.get("/download/<token>")
 def download(token: str):
     with db_lock:
-        shares = load_shares()
+        try:
+            shares = load_shares()
+        except ShareDatabaseError:
+            abort(503)
         share = next((item for item in shares if secrets.compare_digest(item["token"], token)), None)
         if not share or is_expired(share):
             abort(404)
 
         path = UPLOAD_DIR / share["stored_name"]
-        if not path.is_file():
+        try:
+            file_handle = path.open("rb")
+        except OSError:
             abort(404)
-        share["downloads"] += 1
-        save_shares(shares)
-    return send_file(path, as_attachment=True, download_name=share["original_name"], max_age=0)
+        try:
+            share["downloads"] += 1
+            save_shares(shares)
+        except OSError:
+            file_handle.close()
+            raise
+    try:
+        response = send_file(file_handle, as_attachment=True, download_name=share["original_name"], max_age=0)
+    except Exception:
+        file_handle.close()
+        raise
+    response.call_on_close(file_handle.close)
+    return response
 
 
 @app.post("/shares/<share_id>/revoke")
@@ -274,7 +314,7 @@ def revoke_share(share_id: str):
         return access_denied
     try:
         deleted = delete_share(share_id)
-    except OSError as error:
+    except (OSError, ShareDatabaseError) as error:
         flash(f"The share could not be revoked: {error}", "error")
         return redirect(url_for("index"))
     if not deleted:
@@ -287,6 +327,11 @@ def revoke_share(share_id: str):
 def file_too_large(_error):
     flash(f"That file is larger than the {format_size(MAX_FILE_SIZE)} limit.", "error")
     return redirect(url_for("index"))
+
+
+@app.errorhandler(503)
+def storage_unavailable(_error):
+    return "MyTransfer's share metadata is temporarily unavailable. No files were changed.", 503
 
 
 @app.template_filter("size")

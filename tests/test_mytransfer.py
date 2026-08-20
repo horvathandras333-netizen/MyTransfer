@@ -8,6 +8,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from flask import Response
+from werkzeug.datastructures import FileStorage
+
 import app as transfer
 from desktop import TUNNEL_BINARY, MyTransferGUI, QuickTunnel, TransferServer
 
@@ -66,6 +69,32 @@ class ShareServiceTests(unittest.TestCase):
             content_type="multipart/form-data",
         )
         self.assertEqual(response.status_code, 400)
+
+    def test_corrupt_metadata_is_not_replaced_by_a_new_share(self) -> None:
+        transfer.initialise_storage()
+        transfer.DATABASE_PATH.write_text("{not valid json", encoding="utf-8")
+        source = self.root / "report.txt"
+        source.write_text("contents", encoding="utf-8")
+
+        with self.assertRaises(transfer.ShareDatabaseError):
+            transfer.create_share_from_path(source, "3d")
+
+        self.assertEqual(transfer.DATABASE_PATH.read_text(encoding="utf-8"), "{not valid json")
+        self.assertEqual(list(transfer.UPLOAD_DIR.iterdir()), [])
+        self.assertEqual(transfer.app.test_client().get("/").status_code, 503)
+
+    def test_failed_web_upload_cleans_its_temporary_file(self) -> None:
+        client = transfer.app.test_client()
+        with patch.object(FileStorage, "save", side_effect=OSError("disk full")):
+            response = client.post(
+                "/shares",
+                data={"file": (io.BytesIO(b"contents"), "report.txt"), "expires": "3d"},
+                content_type="multipart/form-data",
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(list(transfer.UPLOAD_DIR.glob(".incoming_*")), [])
+        self.assertEqual(transfer.load_shares(), [])
 
     def test_dashboard_can_be_password_protected(self) -> None:
         transfer.ADMIN_PASSWORD = "test-password"
@@ -146,6 +175,23 @@ class ShareServiceTests(unittest.TestCase):
 
         self.assertEqual(statuses, [200] * 20)
         self.assertEqual(transfer.load_shares()[0]["downloads"], 20)
+
+    def test_download_opens_the_file_before_handing_it_to_flask(self) -> None:
+        source = self.root / "report.txt"
+        source.write_bytes(b"file contents")
+        share = transfer.create_share_from_path(source, "3d")
+
+        def verify_open_file(file_handle, **_kwargs):
+            self.assertFalse(file_handle.closed)
+            self.assertEqual(file_handle.read(), b"file contents")
+            return Response("ok")
+
+        with patch.object(transfer, "send_file", side_effect=verify_open_file):
+            response = transfer.app.test_client().get(f"/download/{share['token']}")
+
+        self.assertEqual(response.status_code, 200)
+        response.close()
+        self.assertEqual(transfer.load_shares()[0]["downloads"], 1)
 
 
 class DesktopHelpersTests(unittest.TestCase):
